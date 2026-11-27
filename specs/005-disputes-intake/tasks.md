@@ -64,22 +64,32 @@ US3 and US4 each add one family of rejections on top of it; US5 maps provider fa
 **Purpose**: The pieces every story needs. None of them is a behavior by itself, so none has a
 test of its own; the stories' tests exercise them.
 
-- [ ] T004 *(AI may draft)* In `src/disputes/routes.py` extract `new_dispute(data:
+- [X] T004 *(AI may draft)* In `src/disputes/routes.py` extract `new_dispute(data:
   DisputeCreate) -> Dispute` (builds the record with `id`, state `open`, `created_at`,
   `updated_at`, empty `history`) from `create_dispute`, and make `create_dispute` call it. Pure
   refactor: run the whole existing suite unchanged and confirm it stays green
-- [ ] T005 [P] *(owner)* Create `src/disputes/transactions.py`: the `TransactionLookup` Protocol
+  **Result (2026-11-26): 434 passed, no test touched; ruff clean.**
+- [X] T005 [P] *(owner)* Create `src/disputes/transactions.py`: the `TransactionLookup` Protocol
   with `async exists_for_customer(transaction_id: str, customer_id: str) -> bool`, and
   `SampleTransactionLookup` backed by a small read-only module-level mapping
   `transaction_id -> customer_id` of invented values (a handful of entries, for example
   `TX-1001 -> C-100`). It does no I/O. Docstring: "True only if the transaction exists and
   belongs to that customer; one boolean on purpose"
-- [ ] T006 [P] *(AI may draft)* Create `src/disputes/llm/factory.py` with `build_llm_client()`:
+  **Done (2026-11-26), drafted by the AI at the owner's request; the owner explains it in T036.
+  Sample: `TX-1001` and `TX-1002 -> C-100`, `TX-2001 -> C-200` (the "another customer's" case
+  for test 6), `TX-3001 -> C-300`, held in a `MappingProxyType` (read-only).**
+- [X] T006 [P] *(AI may draft)* Create `src/disputes/llm/factory.py` with `build_llm_client()`:
   reads `LLM_PROVIDER` (`anthropic` or `azure_openai`, no default) and returns the chosen
   adapter's `from_env()`. A missing or unknown value raises the existing
   `LLMConfigurationError` naming the variable, never a value. Add a placeholder line and a
   comment for `LLM_PROVIDER` to `.env.example`. Nothing runs at import time
-- [ ] T007 *(owner)* Create `src/disputes/intake.py` with the types of `data-model.md`:
+  **Done (2026-11-26). `LLM_PROVIDER` is read by a new `ProviderSettings` in
+  `src/disputes/llm/settings.py` (a `Literal` of the two names, through the existing `_load`), so
+  it is also read from a local `.env` (as the quickstart needs) and its errors follow the same
+  rule. The adapters are imported inside the function: importing the app loads neither SDK
+  (checked). Checked by hand: unset gives `LLM_PROVIDER is not set`; an unknown value gives the
+  allowed names without echoing the value.**
+- [X] T007 *(owner)* Create `src/disputes/intake.py` with the types of `data-model.md`:
   `IntakeRequest` (`message`: string, **not blank (whitespace-only rejected), 1 to 1000
   characters**, unknown fields rejected with `extra="forbid"`, kept exactly as sent, not trimmed);
   `ExtractedDispute` (**every field optional**: `transaction_ids` list of strings default empty,
@@ -88,10 +98,19 @@ test of its own; the stories' tests exercise them.
   and the four domain exceptions `UnreliableModelAnswerError`, `AmbiguousMessageError`,
   `MissingFieldsError(fields)`, `TransactionNotFoundError`, each with fixed text and no value
   from the message or the model
-- [ ] T008 *(AI may draft)* In `src/disputes/routes.py` add the two dependencies next to
+  **Done (2026-11-26), drafted by the AI at the owner's request; the owner explains it in T036.
+  The exceptions take no text argument (only `MissingFieldsError` takes the field names), so no
+  caller can put the message or the model's answer in them. Checked by hand: `""`, `"   "`,
+  1001 characters and an extra field are rejected; `"  hola  "` is kept as sent; `{}` gives an
+  `ExtractedDispute` with every field empty; a `reason` outside the five is rejected.**
+- [X] T008 *(AI may draft)* In `src/disputes/routes.py` add the two dependencies next to
   `get_repository`: `get_llm_client` (calls `build_llm_client()` once per process, on first use,
   never at import) and `get_transaction_lookup` (returns one `SampleTransactionLookup`). Both are
   meant to be overridden in tests
+  **Done (2026-11-26). `get_llm_client` is wrapped in `functools.lru_cache` (the pattern of the
+  FastAPI settings docs); a configuration error is not cached (checked). Aliases `LLMClientDep`
+  and `TransactionLookupDep` sit next to `RepositoryDep` for the route of T012. Phase checkpoint:
+  434 passed, ruff clean, no new route.**
 
 **Checkpoint**: refactor green, types and dependencies exist, nothing exposed yet
 

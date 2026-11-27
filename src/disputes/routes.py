@@ -1,12 +1,16 @@
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Response
 
 from disputes.errors import DisputeNotFoundError, ErrorResponse, InvalidTransitionError
+from disputes.llm import LLMClient
+from disputes.llm.factory import build_llm_client
 from disputes.models import Dispute, DisputeCreate, DisputeState, TransitionRequest
 from disputes.repository import DisputeRepository, InMemoryDisputeRepository
+from disputes.transactions import SampleTransactionLookup, TransactionLookup
 from disputes.transitions import is_allowed
 
 router = APIRouter()
@@ -19,6 +23,42 @@ def get_repository() -> DisputeRepository:
 
 
 RepositoryDep = Annotated[DisputeRepository, Depends(get_repository)]
+
+
+@lru_cache
+def get_llm_client() -> LLMClient:
+    # Built on the first request that needs it, then reused: one client per process. Never at
+    # import, because the app, its tests and the image's /health check run without model
+    # settings. A configuration error is not cached, so a later request tries again.
+    return build_llm_client()
+
+
+LLMClientDep = Annotated[LLMClient, Depends(get_llm_client)]
+
+_transaction_lookup = SampleTransactionLookup()
+
+
+def get_transaction_lookup() -> TransactionLookup:
+    return _transaction_lookup
+
+
+TransactionLookupDep = Annotated[TransactionLookup, Depends(get_transaction_lookup)]
+
+
+def new_dispute(data: DisputeCreate) -> Dispute:
+    """Build the record of a new dispute: a fresh id, state open, both times now, no history.
+
+    Every route that creates a dispute goes through here, so they all create it the same way.
+    """
+    now = datetime.now(UTC)
+    return Dispute(
+        **data.model_dump(),
+        id=uuid4(),
+        state=DisputeState.OPEN,
+        created_at=now,
+        updated_at=now,
+        history=[],
+    )
 
 
 @router.post(
@@ -40,15 +80,7 @@ RepositoryDep = Annotated[DisputeRepository, Depends(get_repository)]
 def create_dispute(
     data: DisputeCreate, response: Response, repository: RepositoryDep
 ) -> Dispute:
-    now = datetime.now(UTC)
-    dispute = Dispute(
-        **data.model_dump(),
-        id=uuid4(),
-        state=DisputeState.OPEN,
-        created_at=now,
-        updated_at=now,
-        history=[],
-    )
+    dispute = new_dispute(data)
     repository.add(dispute)
     response.headers["Location"] = f"/disputes/{dispute.id}"
     return dispute
