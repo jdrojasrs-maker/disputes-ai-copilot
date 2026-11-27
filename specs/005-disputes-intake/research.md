@@ -148,6 +148,26 @@ model's raw answer. Error bodies carry fixed text only.
 **Rationale**: messages are customer text; a log is the easiest place for it to leak. Even
 with synthetic data now, the habit is cheaper to start now than to retrofit before feature 012.
 
+## R10. Assumptions checked before coding (task T003, 2026-11-20)
+
+Checked with throwaway scripts on fastapi 0.162.4, starlette 1.10.0, pydantic 2.14.3.
+
+- `json.loads(text, parse_float=Decimal)` keeps `45000.50` as `Decimal('45000.50')`; an integer
+  such as `45000` stays an `int` (R2 holds).
+- An `async def` route works with `TestClient` and `app.dependency_overrides` (the test strategy
+  holds).
+- `LLMError.retryable` is readable on the class: `False` for the base, authentication and bad
+  request; `True` for rate limit, timeout and provider unavailable.
+- One handler registered for `LLMError` catches its subclasses; inside it `type(exc)` and
+  `exc.retryable` are the subclass's (R1 and task T029 hold).
+- **Test client behavior**: the existing `client` fixture is `TestClient(app)`, whose default
+  re-raises exceptions that no handler caught. So a red run for a missing handler shows as a raised
+  exception in the test (for example `ValidationError` in T014, `LLMError` in T028), not as a 500
+  response. Both are red; the expected-failure notes in the tasks say "red", not a status code.
+- Pydantic builds `amount` from a JSON int, a `Decimal` or a numeric string, and rejects a third
+  decimal (`45.123`) with `ValidationError`, which is why step 7 of the order of work turns that
+  into `unreliable_model_answer`.
+
 ## Low-risk edge cases (not tested, recorded)
 
 - Extra fields in the model's JSON are ignored (`extra="ignore"` on `ExtractedDispute`).

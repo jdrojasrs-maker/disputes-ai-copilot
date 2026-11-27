@@ -39,18 +39,21 @@ US3 and US4 each add one family of rejections on top of it; US5 maps provider fa
 
 **Purpose**: Confirm the baseline, get a code branch, check the small facts the plan assumes
 
-- [ ] T001 On `develop` (up to date) run `uv sync`, `uv run pytest` and `uv run ruff check .`;
+- [X] T001 On `develop` (up to date) run `uv sync`, `uv run pytest` and `uv run ruff check .`;
   record the number of passing tests (read it from the output, do not assume) and that lint is
   clean
-- [ ] T002 Decide with the owner how the spec artifacts (`specs/005-disputes-intake/`,
+  **Result (2026-11-20, `develop` at `447bd2e`): 434 passed in 21.29 s. `ruff check .` clean.**
+- [X] T002 Decide with the owner how the spec artifacts (`specs/005-disputes-intake/`,
   `.specify/feature.json`) reach `develop` (docs commit and PR first, as in features 003 and
   004), then create the implementation branch `feat/005-disputes-intake` from `develop`
-- [ ] T003 [P] With throwaway commands in the scratch area (not committed), confirm the plan's
+  **Done (2026-11-20): spec committed as `0d271ae`, PR #9 merged with CI green (`test` and `image`), `develop` at `86ba5c7`; branch `feat/005-disputes-intake` created from it. `.specify/feature.json` is git-ignored, so it stays local.**
+- [X] T003 [P] With throwaway commands in the scratch area (not committed), confirm the plan's
   small assumptions on the installed versions: `json.loads(text, parse_float=Decimal)` keeps
   `45000.50` exact; a FastAPI `async def` route works with `TestClient` and
   `app.dependency_overrides`; `LLMError.retryable` is readable on the class without an
   instance; exception handlers registered for `LLMError` also catch its subclasses. Record any
   difference in `specs/005-disputes-intake/research.md`
+  **Result (2026-11-20, fastapi 0.162.4, starlette 1.10.0, pydantic 2.14.3): all four confirmed, no change to the plan. Two extra findings recorded in research.md (R10): the project's `client` fixture re-raises unhandled server exceptions in the test (so the red of T014 is a raised `ValidationError`, not a 500 or a `validation_error`), and Pydantic accepts an int, a `Decimal` and a numeric string for `amount`.**
 
 **Checkpoint**: baseline green, branch ready, assumptions confirmed
 
