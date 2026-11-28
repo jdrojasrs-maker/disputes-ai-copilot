@@ -23,7 +23,7 @@
 {
   "transaction_id": "TX-1001",
   "customer_id": "C-100",
-  "amount": "45000.00",
+  "amount": "45000",
   "currency": "COP",
   "reason": "duplicate_charge",
   "description": "I was charged twice for transaction TX-1001. I am customer C-100. ...",

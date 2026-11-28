@@ -4,6 +4,21 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from disputes.intake import (
+    AmbiguousMessageError,
+    MissingFieldsError,
+    TransactionNotFoundError,
+    UnreliableModelAnswerError,
+)
+from disputes.llm import (
+    LLMAuthenticationError,
+    LLMBadRequestError,
+    LLMConfigurationError,
+    LLMError,
+    LLMProviderUnavailableError,
+    LLMRateLimitError,
+    LLMTimeoutError,
+)
 from disputes.models import DisputeState
 
 
@@ -94,6 +109,93 @@ async def invalid_transition_handler(request: Request, exc: InvalidTransitionErr
     return JSONResponse(status_code=409, content=body.model_dump())
 
 
+async def missing_fields_handler(request: Request, exc: MissingFieldsError):
+    # Fixed text only: the names come from the service's own list, never from the message.
+    body = ErrorResponse(
+        error=ErrorBody(
+            code="missing_fields",
+            message="The message does not state every required field",
+            details=[
+                ErrorDetail(field=field, message="Not stated in the message")
+                for field in exc.fields
+            ],
+        )
+    )
+    return JSONResponse(status_code=422, content=body.model_dump())
+
+
+async def transaction_not_found_handler(request: Request, exc: TransactionNotFoundError):
+    # The same body whether the transaction does not exist or belongs to another customer.
+    body = ErrorResponse(
+        error=ErrorBody(
+            code="transaction_not_found",
+            message="Transaction not found for this customer",
+            details=[],
+        )
+    )
+    return JSONResponse(status_code=422, content=body.model_dump())
+
+
+async def unreliable_model_answer_handler(request: Request, exc: UnreliableModelAnswerError):
+    # 502: the failure is upstream (the model), not in the caller's input. The text never says
+    # which value failed, and never repeats the message or the model's answer.
+    body = ErrorResponse(
+        error=ErrorBody(
+            code="unreliable_model_answer",
+            message="The model's answer could not be used; nothing was created",
+            details=[],
+        )
+    )
+    return JSONResponse(status_code=502, content=body.model_dump())
+
+
+async def ambiguous_message_handler(request: Request, exc: AmbiguousMessageError):
+    body = ErrorResponse(
+        error=ErrorBody(
+            code="ambiguous_message",
+            message="The message names more than one transaction; send one per message",
+            details=[],
+        )
+    )
+    return JSONResponse(status_code=422, content=body.model_dump())
+
+
+# Provider failures (contract table). 502: the provider failed and retrying will not help.
+# 503 and 504: retryable, the statuses clients already retry. 429 is avoided on purpose: the
+# limit is the service's own quota with the provider, not the caller calling too often.
+LLM_ERRORS: dict[type[LLMError], tuple[int, str]] = {
+    LLMAuthenticationError: (502, "llm_authentication_error"),
+    LLMBadRequestError: (502, "llm_bad_request"),
+    LLMRateLimitError: (503, "llm_rate_limited"),
+    LLMProviderUnavailableError: (503, "llm_unavailable"),
+    LLMTimeoutError: (504, "llm_timeout"),
+}
+
+
+async def llm_error_handler(request: Request, exc: LLMError):
+    # Registered for LLMError, so it receives every subclass too; type(exc) picks the row.
+    status, code = LLM_ERRORS.get(type(exc), (502, "llm_error"))
+    # Fixed text only: the exception's own message may hold the provider's words.
+    message = "The model provider failed; nothing was created"
+    if exc.retryable:
+        message += ". Retrying later may work"
+    body = ErrorResponse(error=ErrorBody(code=code, message=message, details=[]))
+    return JSONResponse(status_code=status, content=body.model_dump())
+
+
+async def llm_not_configured_handler(request: Request, exc: LLMConfigurationError):
+    # A setup mistake of the service, not of the caller. The text names no setting: the
+    # exception's message does, and that is for whoever runs the service, not for the API.
+    body = ErrorResponse(
+        error=ErrorBody(
+            code="llm_not_configured",
+            message="The service is not set up to call a language model",
+            details=[],
+        )
+    )
+    return JSONResponse(status_code=500, content=body.model_dump())
+
+
 HTTP_ERROR_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 
@@ -115,4 +217,10 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(DisputeNotFoundError, not_found_handler)
     app.add_exception_handler(InvalidTransitionError, invalid_transition_handler)
+    app.add_exception_handler(MissingFieldsError, missing_fields_handler)
+    app.add_exception_handler(TransactionNotFoundError, transaction_not_found_handler)
+    app.add_exception_handler(UnreliableModelAnswerError, unreliable_model_answer_handler)
+    app.add_exception_handler(AmbiguousMessageError, ambiguous_message_handler)
+    app.add_exception_handler(LLMError, llm_error_handler)
+    app.add_exception_handler(LLMConfigurationError, llm_not_configured_handler)
     app.add_exception_handler(StarletteHTTPException, http_error_handler)

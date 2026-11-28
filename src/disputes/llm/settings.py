@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -35,6 +36,18 @@ class AzureOpenAISettings(BaseSettings):
     llm_timeout_seconds: float = Field(default=60, gt=0)
 
 
+class ProviderSettings(BaseSettings):
+    """Which adapter the service uses. Read from the environment (and a local .env file).
+
+    No default on purpose: a silent default would send customers' text to a provider nobody
+    chose, and spend money there.
+    """
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    llm_provider: Literal["anthropic", "azure_openai"]
+
+
 def load_settings(env_file: str | Path | None = ".env") -> LLMSettings:
     """Build the Anthropic settings now (never at import time).
 
@@ -46,6 +59,11 @@ def load_settings(env_file: str | Path | None = ".env") -> LLMSettings:
 def load_azure_settings(env_file: str | Path | None = ".env") -> AzureOpenAISettings:
     """Build the Azure OpenAI settings now (never at import time). Same error rules."""
     return _load(AzureOpenAISettings, env_file)
+
+
+def load_provider_settings(env_file: str | Path | None = ".env") -> ProviderSettings:
+    """Read LLM_PROVIDER now (never at import time). Same error rules."""
+    return _load(ProviderSettings, env_file)
 
 
 def _load[SettingsT: BaseSettings](
