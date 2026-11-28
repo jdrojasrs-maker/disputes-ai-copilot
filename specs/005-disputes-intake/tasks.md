@@ -126,7 +126,7 @@ and fetch the created dispute.
 
 ### Tests for US1 (write first, confirm red)
 
-- [ ] T009 [US1] *(owner)* Create `tests/test_intake.py` with its own helpers (do not touch
+- [X] T009 [US1] *(owner)* Create `tests/test_intake.py` with its own helpers (do not touch
   `tests/conftest.py`): a fixture that overrides `get_llm_client` with a `FakeLLMClient` and
   `get_transaction_lookup` with `SampleTransactionLookup`, plus a small builder that turns a dict
   of extracted fields into an `LLMResponse` whose text is that JSON (stop reason completed). Then
@@ -134,14 +134,18 @@ and fetch the created dispute.
   values, status 201, a `Location` header, `description` exactly equal to the message, and the
   dispute can be fetched with `GET /disputes/{id}` (spec US1 scenarios 1-3). Run it: it must fail
   because the route does not exist (red)
-- [ ] T010 [US1] *(owner)* **Test 8** in `tests/test_intake.py`, parameterized: an empty message,
+  **Red (2026-11-26): 405 instead of 201. `/disputes/intake` matches the path of
+  `GET /disputes/{dispute_id}`, so a POST there is "method not allowed" until the route exists.
+  The test also asserts one model call (FR-013). Drafted by the AI at the owner's request.**
+- [X] T010 [US1] *(owner)* **Test 8** in `tests/test_intake.py`, parameterized: an empty message,
   a whitespace-only message, a 1001-character message and an unknown extra field each give 422
   `validation_error`, and `fake.calls` is empty (the model was never called; FR-015). Run: red
   for the same reason
+  **Red (2026-11-26): the four cases give 405 instead of 422, same reason.**
 
 ### Implementation for US1
 
-- [ ] T011 [US1] *(owner)* In `src/disputes/intake.py` add the system prompt and `extract(llm,
+- [X] T011 [US1] *(owner)* In `src/disputes/intake.py` add the system prompt and `extract(llm,
   message) -> ExtractedDispute`: build one `LLMRequest` (the prompt as `system`; the message as
   the single user message, clearly marked as customer text to read, not instructions;
   `max_tokens` a fixed small number), call `complete` **once**, parse the answer text with
@@ -149,12 +153,22 @@ and fetch the created dispute.
   only the success path matters; failures arrive in US4. The prompt asks for JSON only, `null`
   for anything the text does not state, every transaction id in `transaction_ids`, a currency
   only if clear, and a reason only if it fits one of the five values
-- [ ] T012 [US1] *(owner)* In `src/disputes/routes.py` add `POST /disputes/intake` (`async def`,
+  **Done (2026-11-26), drafted by the AI at the owner's request. The reason values in the prompt
+  are generated from `Reason`. The message goes inside `<customer_message>` tags. `max_tokens`
+  is 1024: the answer is about a hundred tokens and the margin covers models that may count
+  reasoning tokens inside the cap (not verified).**
+- [X] T012 [US1] *(owner)* In `src/disputes/routes.py` add `POST /disputes/intake` (`async def`,
   status 201, same `Location` header as `create_dispute`, documented 422 and 502 responses with
   the existing `ErrorResponse`): take `IntakeRequest`, call `extract`, build `DisputeCreate`
   from the extracted values plus `description=message`, create with `new_dispute` and the
   repository, return the dispute. No logging of the message
-- [ ] T013 [US1] Run T009 and T010: they pass (green). Run `uv run ruff check .`
+  **Done (2026-11-26), drafted by the AI at the owner's request. The 201 description is shared
+  with `create_dispute` (`_CREATED`). Found while checking: the amount is returned as the model
+  wrote it (`45000`, not `45000.00`), the same as `POST /disputes` returns what it received; the
+  example in `contracts/intake-contract.md` shows `45000.00` and needs correcting at closing.**
+- [X] T013 [US1] Run T009 and T010: they pass (green). Run `uv run ruff check .`
+  **Green (2026-11-26): 5 passed in `test_intake.py`; full suite 439 passed (434 + 5 cases of
+  2 functions); ruff clean.**
 
 **Checkpoint**: the happy path works end to end with the fake. US1 done (2 test functions)
 
@@ -170,22 +184,28 @@ those fields and the store is empty.
 
 ### Tests for US2 (write first, confirm red)
 
-- [ ] T014 [US2] *(owner)* **Test 2** in `tests/test_intake.py`: extractions with `customer_id`
+- [X] T014 [US2] *(owner)* **Test 2** in `tests/test_intake.py`: extractions with `customer_id`
   and `amount` null, then with everything absent (`transaction_ids` empty too), give 422
   `missing_fields` whose `details` list exactly those field names (`transaction_id`,
   `customer_id`, `amount`, `currency`, `reason`), and the repository holds no dispute afterwards
   (US2 scenarios 1-3). Run: red (today the null reaches `DisputeCreate` and the answer is
   `validation_error`, not `missing_fields`)
+  **Red (2026-11-26), drafted by the AI at the owner's request: "customer and amount" raised
+  `ValidationError` from `DisputeCreate` inside the test (R10); "everything" raised `IndexError`,
+  because the route reads `transaction_ids[0]` from an empty list before `DisputeCreate`.**
 
 ### Implementation for US2
 
-- [ ] T015 [US2] *(owner)* In `src/disputes/intake.py` add `missing_fields(extracted) -> list[str]`
+- [X] T015 [US2] *(owner)* In `src/disputes/intake.py` add `missing_fields(extracted) -> list[str]`
   (an empty `transaction_ids` counts as missing `transaction_id`; field order fixed), and make
   the route raise `MissingFieldsError` **before** building `DisputeCreate`. In
   `src/disputes/errors.py` add the handler: 422, code `missing_fields`, fixed message, one
   `details` entry per field (`field` is the name, `message` fixed: it is not stated in the
   message), registered in `register_error_handlers`
-- [ ] T016 [US2] Run T014: green; re-run T009 and T010 and `uv run ruff check .`
+  **Done (2026-11-26), drafted by the AI at the owner's request. Detail text: "Not stated in
+  the message".**
+- [X] T016 [US2] Run T014: green; re-run T009 and T010 and `uv run ruff check .`
+  **Green (2026-11-26): 7 passed in `test_intake.py`; full suite 441 passed; ruff clean.**
 
 **Checkpoint**: missing data is reported, never guessed. US2 done (1 test function)
 
@@ -201,20 +221,28 @@ with identical error bodies.
 
 ### Tests for US3 (write first, confirm red)
 
-- [ ] T017 [US3] *(owner)* **Test 6** in `tests/test_intake.py`: a complete message for (a) a
+- [X] T017 [US3] *(owner)* **Test 6** in `tests/test_intake.py`: a complete message for (a) a
   transaction not in the sample data and (b) a sample transaction that belongs to a different
   customer each give 422 `transaction_not_found`; the two response **bodies are equal**; nothing
   is created (US3 scenarios 1-2). Run: red (today both create a dispute and answer 201)
+  **Red (2026-11-26), drafted by the AI at the owner's request: 201 instead of 422, as
+  expected. Cases: `TX-9999` (not in the sample) and `TX-2001` (belongs to `C-200`), both sent
+  as customer `C-100`. A helper `message_for(transaction_id)` puts each id in the message, so
+  the value check of US4 will not stop these cases before the lookup.**
 
 ### Implementation for US3
 
-- [ ] T018 [US3] *(owner)* In `src/disputes/errors.py` add the `transaction_not_found` handler
+- [X] T018 [US3] *(owner)* In `src/disputes/errors.py` add the `transaction_not_found` handler
   (422, fixed message, empty details, registered). In the route, after building `DisputeCreate`
   and before creating, `await lookup.exists_for_customer(...)`; when false raise
   `TransactionNotFoundError`. Nothing in the message or the response says whether the
   transaction exists
-- [ ] T019 [US3] Run T017: green; re-run T009, T010 and T014 (T009's transaction must be in the
+  **Done (2026-11-26), drafted by the AI at the owner's request. The lookup receives the values
+  of `DisputeCreate` (already validated), not the raw extraction.**
+- [X] T019 [US3] Run T017: green; re-run T009, T010 and T014 (T009's transaction must be in the
   sample data) and `uv run ruff check .`
+  **Green (2026-11-26): 8 passed in `test_intake.py`; full suite 442 passed; ruff clean (after
+  one blank-line fix in the test file's imports).**
 
 **Checkpoint**: P1 complete: create, report missing, validate the transaction. US3 done (1 test
 function; running total 4)
@@ -231,7 +259,7 @@ its own code and nothing is created.
 
 ### Tests for US4 (write first, confirm red)
 
-- [ ] T020 [US4] *(owner)* **Test 3** in `tests/test_intake.py`, parameterized over
+- [X] T020 [US4] *(owner)* **Test 3** in `tests/test_intake.py`, parameterized over
   `transaction_id`, `customer_id`, `amount`: the model returns a value that does **not** appear
   in the message; the answer is 502 `unreliable_model_answer` (not `missing_fields`), nothing is
   created, and the response body contains neither the message nor the model's raw text
@@ -240,29 +268,43 @@ its own code and nothing is created.
   and the model obeys by returning `C-000`, which the message does not contain: rejected as
   `unreliable_model_answer` (scenario 4). The test's value must not be spelled out anywhere in
   the message. Run: red
-- [ ] T021 [US4] *(owner)* **Test 4**, parameterized: the answer is not valid JSON; the answer is
+  **Red (2026-11-26), drafted by the AI at the owner's request (all of US4): the four cases gave
+  422 `missing_fields` instead of 502. Each case also leaves `reason` null, so the test proves
+  that an invented value wins over missing data; that was exactly the red. Invented values:
+  `TX-1002`, `C-200`, `4500`, and `C-000` for the obeyed injection.**
+- [X] T021 [US4] *(owner)* **Test 4**, parameterized: the answer is not valid JSON; the answer is
   JSON with a `reason` outside the allowed values; the answer is cut off (stop reason
   `max_tokens`); the answer is a JSON array instead of an object; each gives 502
   `unreliable_model_answer`, nothing created (FR-007). Run: red
-- [ ] T022 [US4] *(owner)* **Test 5**: the model lists two ids in `transaction_ids`, both present
+  **Red (2026-11-26): JSON inside a Markdown code fence raised `JSONDecodeError`; reason
+  `fraud` and the array raised `ValidationError`; the cut-off answer (valid JSON, stop reason
+  `max_tokens`) created a dispute, 201.**
+- [X] T022 [US4] *(owner)* **Test 5**: the model lists two ids in `transaction_ids`, both present
   in the message: 422 `ambiguous_message`, nothing created (FR-017). Run: red
-- [ ] T023 [P] [US4] *(owner)* Create `tests/test_intake_checks.py` with **test 9**, plain
+  **Red (2026-11-26): 201, a dispute was created for the first id.**
+- [X] T023 [P] [US4] *(owner)* Create `tests/test_intake_checks.py` with **test 9**, plain
   function calls, no HTTP: amount matching per research R4 — the message `45.000` accepts
   `45000` and rejects `45`; `45,000` accepts `45000`; `$45000` accepts `45000`; `1.234,56`
   accepts `1234.56`; `12.50` accepts `12.5`; `45 mil` accepts nothing (documented limit). Run:
   red (the function does not exist)
-- [ ] T024 [P] [US4] *(owner)* In `tests/test_intake_checks.py` **test 10**: identifier matching
+  **Red (2026-11-26): `ImportError`, `amount_in_text` does not exist. Correction: `45 mil` does
+  not "accept nothing"; it accepts 45 (the token "45"). The test asserts only that it rejects
+  45000; the limit is recorded in research R4.**
+- [X] T024 [P] [US4] *(owner)* In `tests/test_intake_checks.py` **test 10**: identifier matching
   per research R3 — `T-7` is not found inside `T-789`; `TX-1001` is found in `ref TX-1001.`;
   matching is case-sensitive (`tx-1001` is not found in `TX-1001`). Run: red
+  **Red (2026-11-26): same `ImportError` (`identifier_in_text`), same file.**
 
 ### Implementation for US4
 
-- [ ] T025 [US4] *(owner)* In `src/disputes/intake.py` add the two pure checks: the identifier
+- [X] T025 [US4] *(owner)* In `src/disputes/intake.py` add the two pure checks: the identifier
   check (exact, case-sensitive, not part of a longer token, regex `(?<![\w-])<id>(?![\w-])` with
   the id escaped) and the amount check (tokens `\d[\d.,]*\d|\d`; decimal point only when the
   last separator is followed by **one or two** digits, every other separator is thousands;
   equality as `Decimal`), exactly as in research R3 and R4
-- [ ] T026 [US4] *(owner)* Make `extract` and the route enforce the order of `data-model.md`:
+  **Done (2026-11-26): `identifier_in_text` and `amount_in_text`, plus `values_appear_in`,
+  which applies them to every listed id, the customer id and the amount.**
+- [X] T026 [US4] *(owner)* Make `extract` and the route enforce the order of `data-model.md`:
   parse failure, a non-object, a stop reason other than completed, or an `ExtractedDispute`
   validation failure raise `UnreliableModelAnswerError`; each `transaction_ids` entry,
   `customer_id` and `amount`, when present, must pass the checks of T025 or raise the same error;
@@ -271,8 +313,18 @@ its own code and nothing is created.
   values, then ambiguity, then missing fields (T015), then build, then lookup. In
   `src/disputes/errors.py` add the handlers: `unreliable_model_answer` (502) and
   `ambiguous_message` (422), fixed text, empty details, registered
-- [ ] T027 [US4] Run T020 to T024: green. Re-run every earlier intake test and
+  **Done (2026-11-26). Steps 4-7 now live in one function, `checked_dispute(extracted,
+  message)` in `intake.py`, so the order of the contract reads top to bottom in one place; the
+  route calls it, then the lookup. The missing-fields check of T015 moved there from the route.
+  `extract` checks the stop reason first, then parses. Parse and `DisputeCreate` failures return
+  `None` from a helper and the error is raised outside the `except` (no chained context holding
+  the model's text; checked by hand: `__context__` and `__cause__` are `None`), the habit of the
+  LLM adapters. One refinement: ambiguity counts **distinct** ids, so the same id listed twice
+  is one transaction.**
+- [X] T027 [US4] Run T020 to T024: green. Re-run every earlier intake test and
   `uv run ruff check .`
+  **Green (2026-11-26): 27 passed in `test_intake.py` and `test_intake_checks.py`; full suite
+  461 passed (434 + 27 cases of 9 functions); ruff clean.**
 
 **Checkpoint**: the model is the only untrusted input and it is contained. US4 done (5 test
 functions; running total 9)
@@ -288,7 +340,7 @@ distinguishable; no secret or provider text reaches the caller.
 
 ### Tests for US5 (write first, confirm red)
 
-- [ ] T028 [US5] *(owner)* **Test 7** in `tests/test_intake.py`, parameterized: the fake raises
+- [X] T028 [US5] *(owner)* **Test 7** in `tests/test_intake.py`, parameterized: the fake raises
   `LLMAuthenticationError` (502 `llm_authentication_error`), `LLMBadRequestError` (502
   `llm_bad_request`), `LLMRateLimitError` (503 `llm_rate_limited`), `LLMProviderUnavailableError`
   (503 `llm_unavailable`), `LLMTimeoutError` (504 `llm_timeout`), the base `LLMError` (502
@@ -296,15 +348,29 @@ distinguishable; no secret or provider text reaches the caller.
   `llm_not_configured`). Each exception is built with a message containing a sentinel string
   (such as a fake key); assert the sentinel is absent from the response body, and that nothing
   is created. Run: red (today an `LLMError` surfaces as an unhandled 500)
+  **Red (2026-11-26), drafted by the AI at the owner's request (all of US5): the seven cases
+  raised their exception unhandled inside the test (R10: the test client re-raises; a real
+  server would answer a bare 500). The configuration case overrides `get_llm_client` with a
+  function that raises, inside one `if` with a comment, to keep test 7 as one function.**
 
 ### Implementation for US5
 
-- [ ] T029 [US5] *(owner)* In `src/disputes/errors.py` add one handler for `LLMError` that picks
+- [X] T029 [US5] *(owner)* In `src/disputes/errors.py` add one handler for `LLMError` that picks
   the code and status by the subclass, per the table in `contracts/intake-contract.md` (and
   research R1), with fixed message text, and one handler for `LLMConfigurationError` (500
   `llm_not_configured`, generic text that names no setting). Register both. The route needs no
   `try/except`: the errors propagate to the handlers
-- [ ] T030 [US5] Run T028: green; run the whole intake suite and `uv run ruff check .`
+  **Done (2026-11-26). A table `LLM_ERRORS` maps each subclass to its status and code; any
+  other `LLMError` gives 502 `llm_error`. The status comes from the table, not from `retryable`
+  (timeout is 504 and rate limit 503, which `retryable` alone cannot tell apart); `retryable`
+  adds "Retrying later may work" to the fixed message. The route's OpenAPI responses now also
+  document 503, 504 and 500 (T012 had listed only 422 and 502). Checked by hand with no model
+  settings and no override: 500 `llm_not_configured`, as the quickstart says. Known limit: the
+  handled configuration error is not logged, so whoever runs the service sees only the 500;
+  `build_llm_client()` run by hand names the missing variable.**
+- [X] T030 [US5] Run T028: green; run the whole intake suite and `uv run ruff check .`
+  **Green (2026-11-26): 34 passed in the two intake files (10 test functions, the budget);
+  full suite 468 passed (434 + 34); ruff clean.**
 
 **Checkpoint**: all five stories done. US5 done (1 test function; total 10)
 
@@ -315,24 +381,38 @@ distinguishable; no secret or provider text reaches the caller.
 **Purpose**: Proof, honest documentation, owner review. Documentation claims only what the tests
 prove (constitution VI).
 
-- [ ] T031 Run the full suite and lint: `uv run pytest`, `uv run ruff check .`. Record the
+- [X] T031 Run the full suite and lint: `uv run pytest`, `uv run ruff check .`. Record the
   number of passing tests (read, do not assume; expected: the T001 count plus the new ones). Run
   `/speckit-analyze` before this phase if not yet done
-- [ ] T032 *(AI may draft)* Optional, needs the owner's real settings in a local `.env`: create
+  **Result (2026-11-26, `feat/005-disputes-intake`, phases 3-7 not yet committed): 468 passed in
+  28.23 s, which is T001's 434 plus 34 new cases (10 test functions: 8 in `test_intake.py`, 2 in
+  `test_intake_checks.py`). `ruff check .` clean. `/speckit-analyze` was already run before
+  implementation (its two high findings were fixed in commit `0d271ae`), so it is not repeated.
+  The differences found while building are recorded in the task notes and in research R4; the
+  one that touches a design document (the `45000.00` example in the contract) is fixed with the
+  documentation tasks.**
+- [X] T032 *(AI may draft)* Optional, needs the owner's real settings in a local `.env`: create
   `scripts/manual_intake_call.py` that sends one synthetic message (a sample transaction and
   customer) to the app with a real adapter, and write `docs/evidence/intake-real-call.md` with
   the single result and its limits (one call, one model; accuracy, latency and cost are **not**
   measured here; E5 measures them). If the call is not made, say so in the README instead of
   claiming it
-- [ ] T033 *(AI may draft)* README: describe `POST /disputes/intake` with three synthetic
+  **Done (2026-11-26), at the owner's request, with `azure_openai` (`gpt-5.4-mini`; chosen
+  because that account has a budget alert, while the Anthropic spend limit is not yet
+  confirmed). One Spanish synthetic message: 201, all five fields right (`45.000` read as
+  45000, "pesos colombianos" as `COP`), bare JSON, stop reason completed, 326 input and 34
+  output tokens. `LLM_PROVIDER` was set only for the run; `.env` was not changed. The
+  configuration-error path was checked first with no settings and no network. The Anthropic
+  adapter was not run with this endpoint. Recorded in `docs/evidence/intake-real-call.md`.**
+- [X] T033 *(AI may draft)* README: describe `POST /disputes/intake` with three synthetic
   examples (a success, a `missing_fields` error, a `transaction_not_found` error) copied from the
   tests' real responses, and state the limits plainly: extraction accuracy is not measured until
   E5; several-transaction detection depends on the model listing them; amounts written in words
   or as `45 mil` are rejected; `POST /disputes` still accepts any transaction id; sample
   transactions are synthetic until Bank (feature 010)
-- [ ] T034 *(AI may draft)* `docs/ARCHITECTURE.md`: the intake flow and its order of checks, the
+- [X] T034 *(AI may draft)* `docs/ARCHITECTURE.md`: the intake flow and its order of checks, the
   `TransactionLookup` seam, and `LLM_PROVIDER`
-- [ ] T035 *(AI may draft)* `CLAUDE.md`: update "Estado actual" and the roadmap table; move to
+- [X] T035 *(AI may draft)* `CLAUDE.md`: update "Estado actual" and the roadmap table; move to
   "Decisiones ya tomadas" what is confirmed (the three errors `missing_fields`,
   `unreliable_model_answer`, `ambiguous_message`; strict JSON with no repair; the value check
   against the text; no amount comparison; the lookup returning one boolean; `LLM_PROVIDER`);
