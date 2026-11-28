@@ -90,6 +90,12 @@ thousand. Treating three digits after a separator as thousands avoids accepting 
 `45 mil pesos` will be rejected by this feature; whether to widen the rule is a decision for
 after E5 shows how common it is.
 
+**Limits found while building (2026-11-26, checked by hand)**: the check proves that a number
+with that value is written in the message, not that it is the disputed amount. So any number in
+the text counts: `1001` is "found" in `TX-1001`, and `45` is "found" in `45 mil` (the 45000 the
+customer meant is rejected, but a wrong 45 from the model would pass). Test 9 asserts only that
+`45 mil` rejects 45000; "accepts nothing" in task T023 was not exact. To be stated in the README.
+
 ## R5. Detecting several transactions
 
 **Decision**: the extraction schema has `transaction_ids`, a list. The prompt asks for **every**

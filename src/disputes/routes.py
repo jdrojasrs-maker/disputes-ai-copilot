@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, Response
 
 from disputes.errors import DisputeNotFoundError, ErrorResponse, InvalidTransitionError
+from disputes.intake import IntakeRequest, TransactionNotFoundError, checked_dispute, extract
 from disputes.llm import LLMClient
 from disputes.llm.factory import build_llm_client
 from disputes.models import Dispute, DisputeCreate, DisputeState, TransitionRequest
@@ -61,25 +62,77 @@ def new_dispute(data: DisputeCreate) -> Dispute:
     )
 
 
+_CREATED = {
+    "description": "Dispute created in state open",
+    "headers": {
+        "Location": {
+            "description": "Path of the new dispute, /disputes/{id}",
+            "schema": {"type": "string"},
+        }
+    },
+}
+
+
 @router.post(
     "/disputes",
     status_code=201,
     responses={
-        201: {
-            "description": "Dispute created in state open",
-            "headers": {
-                "Location": {
-                    "description": "Path of the new dispute, /disputes/{id}",
-                    "schema": {"type": "string"},
-                }
-            },
-        },
+        201: _CREATED,
         422: {"model": ErrorResponse, "description": "Invalid input; nothing was created"},
     },
 )
 def create_dispute(
     data: DisputeCreate, response: Response, repository: RepositoryDep
 ) -> Dispute:
+    dispute = new_dispute(data)
+    repository.add(dispute)
+    response.headers["Location"] = f"/disputes/{dispute.id}"
+    return dispute
+
+
+@router.post(
+    "/disputes/intake",
+    status_code=201,
+    responses={
+        201: _CREATED,
+        422: {
+            "model": ErrorResponse,
+            "description": "Invalid body, or the message lacks data, names several "
+            "transactions or a transaction that is not the customer's; nothing was created",
+        },
+        502: {
+            "model": ErrorResponse,
+            "description": "The model's answer could not be used, or the model provider "
+            "failed in a way retrying will not fix; nothing was created",
+        },
+        503: {
+            "model": ErrorResponse,
+            "description": "The model provider is rate limiting or unavailable; retryable",
+        },
+        504: {
+            "model": ErrorResponse,
+            "description": "The model provider did not answer in time; retryable",
+        },
+        500: {
+            "model": ErrorResponse,
+            "description": "The service is not set up to call a language model",
+        },
+    },
+)
+async def intake_dispute(
+    body: IntakeRequest,
+    response: Response,
+    repository: RepositoryDep,
+    llm: LLMClientDep,
+    lookup: TransactionLookupDep,
+) -> Dispute:
+    # The message is never logged: it is customer text.
+    extracted = await extract(llm, body.message)
+    # Every check on the model's answer, in the order of the contract (see disputes.intake).
+    data = checked_dispute(extracted, body.message)
+    # One yes/no answer: the caller cannot tell an unknown transaction from someone else's.
+    if not await lookup.exists_for_customer(data.transaction_id, data.customer_id):
+        raise TransactionNotFoundError()
     dispute = new_dispute(data)
     repository.add(dispute)
     response.headers["Location"] = f"/disputes/{dispute.id}"
