@@ -417,10 +417,10 @@ prove (constitution VI).
   `unreliable_model_answer`, `ambiguous_message`; strict JSON with no repair; the value check
   against the text; no amount comparison; the lookup returning one boolean; `LLM_PROVIDER`);
   add to "Límites conocidos" the items of T033. Keep the Spanish/English split of that file
-- [ ] T036 *(owner)* Explanation pass before any commit: explain every new test and every new
+- [X] T036 *(owner)* Explanation pass before any commit: explain every new test and every new
   line in your own words, especially why unreliable is checked before missing fields. Anything
   you cannot explain is rewritten or removed
-- [ ] T037 Only when the owner asks: commit, open the PR to `develop`, wait for CI green, then
+- [X] T037 Only when the owner asks: commit, open the PR to `develop`, wait for CI green, then
   merge. Add the weekly-log entry in the private plan (outside this repo)
 
 ---
